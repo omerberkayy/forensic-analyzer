@@ -4,6 +4,7 @@ import io
 import time
 from functools import lru_cache
 
+import av                                          # YENİ (Adım 5): m4a gibi formatlar için
 import librosa
 import librosa.display
 import matplotlib
@@ -18,7 +19,7 @@ from core.common import AnalysisResult, verdict_from_score
 METHOD_NAME = "Audio AI"
 TARGET_SR = 16000                                  # model 16 kHz ses bekliyor
 MIN_SEC = 1.0                                      # bundan kısa ses/parça analiz edilmez
-SUPPORTED_EXT = (".wav", ".mp3", ".flac", ".ogg")  # kabul edilen dosya türleri
+SUPPORTED_EXT = (".wav", ".mp3", ".flac", ".ogg", ".m4a")  # kabul edilen dosya türleri
 
 # Spektrogram ayarları
 N_FFT = 400        # 25 ms'lik pencere
@@ -38,10 +39,30 @@ FAKE_TH, SUSP_TH = 0.65, 0.35   # common.py'deki verdict_from_score eşikleriyle
 
 
 def _load_audio(file_bytes: bytes) -> np.ndarray:
-    """Yüklenen dosyayı 16 kHz, mono, -1 ile 1 arası sayı dizisine çevirir."""
-    audio, _ = librosa.load(io.BytesIO(file_bytes), sr=TARGET_SR, mono=True)
+    """Yüklenen dosyayı 16 kHz, mono, -1 ile 1 arası sayı dizisine çevirir.
+    wav, mp3, flac, ogg: librosa okur. m4a (telefon kayıtları): PyAV okur."""
+    try:
+        audio, _ = librosa.load(io.BytesIO(file_bytes), sr=TARGET_SR, mono=True)
+    except Exception:
+        audio = _decode_with_av(file_bytes)        # YENİ (Adım 5)
     return audio.astype(np.float32)
 
+
+# YENİ (Adım 5)
+def _decode_with_av(file_bytes: bytes) -> np.ndarray:
+    """librosa'nın okuyamadığı formatları (ör. m4a/AAC) FFmpeg tabanlı PyAV ile çözer."""
+    parcalar = []
+    with av.open(io.BytesIO(file_bytes)) as kap:
+        # Her ses karesini 16 kHz, tek kanal, ondalıklı sayıya dönüştür
+        donusturucu = av.AudioResampler(format="flt", layout="mono", rate=TARGET_SR)
+        for kare in kap.decode(audio=0):
+            for k in donusturucu.resample(kare):
+                parcalar.append(k.to_ndarray().reshape(-1))
+        for k in donusturucu.resample(None):       # dönüştürücüde kalan son örnekler
+            parcalar.append(k.to_ndarray().reshape(-1))
+    if not parcalar:
+        raise ValueError("Dosyada çözülebilen bir ses bulunamadı.")
+    return np.concatenate(parcalar)
 
 @lru_cache(maxsize=1)
 def _load_model():
