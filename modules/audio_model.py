@@ -2,25 +2,34 @@
 # Paket 4 - Ses Analizi: sesin gerçek mi yoksa yapay zekâ ile mi üretildiğini tahmin eder.
 import io
 import time
+from functools import lru_cache                    # YENİ (Adım 3)
 
 import librosa
-import librosa.display                     # YENİ (Adım 2)
-import matplotlib                          # YENİ (Adım 2)
-matplotlib.use("Agg")                      # YENİ (Adım 2): pencere açmadan çiz
-import matplotlib.pyplot as plt            # YENİ (Adım 2)
+import librosa.display
+import matplotlib
+matplotlib.use("Agg")                              # pencere açmadan çiz
+import matplotlib.pyplot as plt
 import numpy as np
+import torch                                       # YENİ (Adım 3)
+from transformers import AutoFeatureExtractor, AutoModelForAudioClassification  # YENİ (Adım 3)
 
-from core.common import AnalysisResult, Verdict
+from core.common import AnalysisResult, verdict_from_score  # YENİ (Adım 3): Verdict yerine
 
 METHOD_NAME = "Audio AI"
 TARGET_SR = 16000                                  # model 16 kHz ses bekliyor
 MIN_SEC = 1.0                                      # bundan kısa ses analiz edilmez
 SUPPORTED_EXT = (".wav", ".mp3", ".flac", ".ogg")  # kabul edilen dosya türleri
 
-# YENİ (Adım 2): spektrogram ayarları
+# Spektrogram ayarları
 N_FFT = 400        # 25 ms'lik pencere
 HOP = 160          # 10 ms'lik adım
 N_MELS = 80        # 80 frekans bandı
+
+# YENİ (Adım 3): Model ayarları
+# Model seçimi: In-the-Wild'dan 20 sesle yapılan karşılaştırmada en iyi sonucu verdi
+# (Bisher ASVspoof modeli 0/10, MelodyMachine 6/10, Heem2 8/10 sahte yakaladı).
+MODEL_ID = "Heem2/Deepfake-audio-detection"
+FAKE_LABELS = {"fake", "spoof", "aivoice"}         # modelden modele "sahte" etiketinin adı değişiyor
 
 
 def _load_audio(file_bytes: bytes) -> np.ndarray:
@@ -29,7 +38,35 @@ def _load_audio(file_bytes: bytes) -> np.ndarray:
     return audio.astype(np.float32)
 
 
-# YENİ (Adım 2)
+# YENİ (Adım 3)
+@lru_cache(maxsize=1)
+def _load_model():
+    """Modeli bir kez yükler, sonraki çağrılarda bellekteki kopyayı kullanır."""
+    extractor = AutoFeatureExtractor.from_pretrained(MODEL_ID)
+    model = AutoModelForAudioClassification.from_pretrained(MODEL_ID)
+    model.eval()
+
+    # "Sahte" etiketinin hangi sırada olduğunu bul (Heem2'de 0: 'AIVoice')
+    fake_idx = None
+    for idx, label in model.config.id2label.items():
+        if label.lower() in FAKE_LABELS:
+            fake_idx = int(idx)
+    if fake_idx is None:
+        raise RuntimeError(f"Modelde 'sahte' etiketi bulunamadı: {model.config.id2label}")
+
+    return extractor, model, fake_idx
+
+
+# YENİ (Adım 3)
+def _predict(audio: np.ndarray) -> float:
+    """Sesin yapay zekâ ile üretilmiş olma olasılığını (0-1) döndürür."""
+    extractor, model, fake_idx = _load_model()
+    inputs = extractor(audio, sampling_rate=TARGET_SR, return_tensors="pt")
+    with torch.no_grad():
+        logits = model(**inputs).logits
+    return torch.softmax(logits, dim=-1)[0, fake_idx].item()
+
+
 def _spectrogram_figure(audio: np.ndarray):
     """Raporda ve arayüzde gösterilecek mel spektrogram grafiğini çizer."""
     mel = librosa.feature.melspectrogram(
@@ -69,18 +106,30 @@ def analyze(file_bytes: bytes, filename: str) -> AnalysisResult:
                 f"Ses çok kısa ({duration:.2f} sn), en az {MIN_SEC:.0f} sn gerekli.",
                 media_type="audio")
 
-        # YENİ (Adım 2): 4) Görseller
+        # YENİ (Adım 3): 4) Model tahmini
+        score = _predict(audio)
+        verdict = verdict_from_score(score)   # <0,35 gerçek, <0,65 şüpheli, üstü sahte
+
+        # 5) Görseller
         figures = {"Mel Spektrogram": _spectrogram_figure(audio)}
 
-        # TODO Adım 3: modelle sahte olma olasılığını hesapla
+        # YENİ (Adım 3): 6) Bulgular
+        findings = [
+            f"Yapay zekâ üretimi olasılığı: %{score * 100:.1f}",
+            f"Analiz edilen ses: {duration:.2f} sn, {TARGET_SR} Hz, mono.",
+            "Not: Bu bir olasılık değerlendirmesidir. Model, eğitimde görmediği "
+            "ses üretim yöntemlerinde ve temiz stüdyo kayıtlarında yanılabilir.",
+        ]
+
         return AnalysisResult(
             method=METHOD_NAME,
-            score=0.5,
-            verdict=Verdict.INCONCLUSIVE,
-            findings=[f"Ses yüklendi: {duration:.2f} sn, {TARGET_SR} Hz, mono.",
-                      "Yapay zekâ modeli henüz eklenmedi."],
-            figures=figures,                                  # YENİ (Adım 2)
-            details={"sampling_rate": TARGET_SR,
+            score=score,                                   # YENİ (Adım 3)
+            verdict=verdict,                               # YENİ (Adım 3)
+            findings=findings,
+            figures=figures,
+            details={"model": MODEL_ID,                    # YENİ (Adım 3)
+                     "fake_prob": round(score, 4),         # YENİ (Adım 3)
+                     "sampling_rate": TARGET_SR,
                      "duration_sec": round(duration, 2),
                      "num_samples": len(audio)},
             media_type="audio",
