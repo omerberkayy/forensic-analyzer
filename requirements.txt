@@ -3,3 +3,4 @@ pillow>=10.0
 numpy
 pandas
 matplotlib
+scipy

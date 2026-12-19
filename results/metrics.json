@@ -1,0 +1,60 @@
+{
+  "n_authentic": 250,
+  "n_tampered": 250,
+  "avg_sec_per_image": 0.02183680820465088,
+  "new_method": {
+    "auc": 0.675904,
+    "at_0.35 (şüpheli+)": {
+      "threshold": 0.35,
+      "accuracy": 0.572,
+      "precision": 0.7368421052631579,
+      "recall": 0.224,
+      "f1": 0.34355828220858897,
+      "tp": 56,
+      "tn": 230,
+      "fp": 20,
+      "fn": 194
+    },
+    "at_0.65 (manipüle)": {
+      "threshold": 0.65,
+      "accuracy": 0.52,
+      "precision": 0.7083333333333334,
+      "recall": 0.068,
+      "f1": 0.12408759124087593,
+      "tp": 17,
+      "tn": 243,
+      "fp": 7,
+      "fn": 233
+    },
+    "best_threshold": {
+      "threshold": 0.1228,
+      "accuracy": 0.674,
+      "precision": 0.7253886010362695,
+      "recall": 0.56,
+      "f1": 0.6320541760722348,
+      "tp": 140,
+      "tn": 197,
+      "fp": 53,
+      "fn": 110
+    }
+  },
+  "old_method_baseline": {
+    "auc": 0.413472,
+    "best_threshold": {
+      "threshold": 0.0006,
+      "accuracy": 0.506,
+      "precision": 0.5030181086519114,
+      "recall": 1.0,
+      "f1": 0.6693440428380187,
+      "tp": 250,
+      "tn": 3,
+      "fp": 247,
+      "fn": 0
+    }
+  },
+  "localization": {
+    "tampered_with_region": 161,
+    "largest_region_correct": 101,
+    "rate": 0.6273291925465838
+  }
+}
