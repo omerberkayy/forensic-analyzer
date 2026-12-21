@@ -2,4 +2,10 @@ streamlit>=1.35
 pillow>=10.0
 numpy
 pandas
-matplotlibpytest
+matplotlib
+pytest
+transformers
+torch
+librosa
+soundfile
+av
