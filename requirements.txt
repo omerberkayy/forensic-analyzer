@@ -3,3 +3,10 @@ pillow>=10.0
 numpy
 pandas
 matplotlib
+pytest
+transformers
+torch
+librosa
+soundfile
+av
+scipy

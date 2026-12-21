@@ -218,3 +218,4 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+.DS_Store # önce cat .gitignore ile zaten var mı bak
