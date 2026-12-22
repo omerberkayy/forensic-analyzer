@@ -49,3 +49,27 @@ def test_report_without_valid_result():
     results = {"ELA": AnalysisResult.error("ELA", "x")}
     pdf = generate_report(_info(_jpeg()), results, compute_overall(results, "image"))
     assert pdf.startswith(b"%PDF")
+
+
+def test_report_overall_optional_and_never_raises():
+    assert generate_report(_info(_jpeg()), {}).startswith(b"%PDF")
+    assert generate_report({}, None).startswith(b"%PDF")
+    assert generate_report(None, {"ELA": "bozuk"}).startswith(b"%PDF")
+
+
+def test_report_sections_turkish_and_long_text():
+    import pytest
+
+    pypdf = pytest.importorskip("pypdf")
+
+    res = AnalysisResult("Audio AI", 0.9, Verdict.MANIPULATED, ["şğıİöüç " * 2000],
+                         details={"model": "deneme-modeli", "uzun": "x" * 9000},
+                         media_type="audio")
+    info = {"name": "ses.wav", "media_type": "audio", "sha256": "abcdef1234567890"}
+    pdf = generate_report(info, {"Audio AI": res}, {})
+    text = "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
+    for part in ["ABCDEF12", "1. Künye", "3. Yönetici Özeti", "7. Ek", "8. Sorumluluk Notu",
+                 "şğıİöüç", "deneme-modeli"]:
+        assert part in text
+    assert "oluşturulamadı" not in text
+    assert "kesin sahte" not in text.lower()

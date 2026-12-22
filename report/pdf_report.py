@@ -1,9 +1,11 @@
 """Paket 5 - Otomatik PDF adli inceleme raporu (reportlab)."""
 import io
+import platform
+from importlib import metadata
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image as PILImage, ImageOps
 from reportlab.lib import colors
@@ -15,10 +17,10 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (CondPageBreak, Image, KeepTogether, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
 
+from core.risk import WEIGHTS, compute_overall
 from report import integrity
 
-# DejaVuSans matplotlib ile birlikte gelir: repoya font eklemeye gerek yok.
-_FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+_FONT_DIR = Path(__file__).resolve().parent / "fonts"   # lisans: LICENSE_DEJAVU
 pdfmetrics.registerFont(TTFont("DejaVu", str(_FONT_DIR / "DejaVuSans.ttf")))
 pdfmetrics.registerFont(TTFont("DejaVu-Bold", str(_FONT_DIR / "DejaVuSans-Bold.ttf")))
 pdfmetrics.registerFontFamily("DejaVu", normal="DejaVu", bold="DejaVu-Bold",
@@ -35,9 +37,25 @@ H2 = ParagraphStyle("h2", parent=H1, fontSize=10, leading=14, spaceBefore=6)
 VERDICT_TR = {
     "authentic": "Gerçek görünüyor",
     "suspicious": "Şüpheli",
-    "manipulated": "Manipüle / AI üretimi",
+    "manipulated": "Manipülasyon / yapay üretim belirtisi bulundu",
     "inconclusive": "Sonuç çıkarılamadı",
     "error": "Analiz hatası",
+}
+
+APP_NAME = "Dijital Delil Sahtecilik Tespit Sistemi"
+APP_VERSION = "1.0"
+CASE_NO = "VAKA-2026/01 (kurgusal)"
+LIBRARIES = ["streamlit", "pillow", "numpy", "scipy", "matplotlib", "transformers",
+             "torch", "librosa", "av", "reportlab"]
+
+# Kaynak: results/metrics.json ve evaluation/results/ozet.csv. Testler yenilenirse güncelleyin.
+ERROR_RATES = {
+    "ELA": "Sentetik testte (250 gerçek, 250 sahte) AUC 0,68. 0,35 eşiğinde duyarlılık %22, "
+           "kesinlik %74; sahtelerin çoğu kaçabilir.",
+    "EXIF": "Ölçülmüş bir hata oranı yok; kural tabanlı bir kontroldür.",
+    "Image AI": "Bu projede ölçülmüş hata oranı henüz yok.",
+    "Audio AI": "In-the-Wild'dan 194 kayıtta (en yüksek parça yöntemi) doğruluk %77, "
+                "kesinlik %75, duyarlılık %85, EER %23.",
 }
 
 METHOD_INFO = {
@@ -71,7 +89,10 @@ def _to_image(fig, max_w=16 * cm, max_h=10 * cm) -> Image:
     """PIL.Image, matplotlib Figure veya numpy dizisini PDF görseline çevirir."""
     buf = io.BytesIO()
     if hasattr(fig, "savefig"):
-        fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+        try:
+            fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+        finally:
+            plt.close(fig)
     else:
         if isinstance(fig, np.ndarray):
             arr = fig
@@ -95,101 +116,161 @@ def _footer(report_no):
     def draw(canvas, doc):
         canvas.saveState()
         canvas.setFont("DejaVu", 7)
-        canvas.drawString(2 * cm, 1.2 * cm, f"{report_no} · Ders projesi, kurgusal vaka")
+        canvas.drawString(2 * cm, 1.2 * cm, f"{report_no} · Ön eleme aracı, kesin kanıt değildir")
         canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"Sayfa {doc.page}")
         canvas.restoreState()
     return draw
 
 
-def generate_report(info: dict, results: dict, overall: dict) -> bytes:
-    """ui/summary_tab.py bu fonksiyonu çağırır; PDF baytlarını döndürür."""
-    record = integrity.analyze(info["bytes"], info["name"], info.get("uploaded_at"))
-    d = record.details
+def _level_comment(overall: dict) -> str:
+    if overall.get("score") is None:
+        return ("Geçerli bir analiz sonucu olmadığı için risk değerlendirmesi yapılamamıştır. "
+                "Dosyanın uzman tarafından incelenmesi önerilir.")
+    first = {
+        "Düşük": "Kullanılan yöntemler belirgin bir manipülasyon belirtisi göstermemiştir.",
+        "Orta": "Bazı bulgular şüphe uyandırmaktadır.",
+        "Yüksek": "Manipülasyon belirtisi bulunmuştur ve delil yüksek risklidir.",
+    }.get(overall.get("level"), "Sonuç belirsizdir.")
+    n = len(overall.get("used", []))
+    return (f"{first} Değerlendirme {n} yönteme dayanmaktadır. "
+            "Karar vermeden önce uzman incelemesi önerilir.")
+
+
+def _version(package: str) -> str:
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return "kurulu değil"
+
+
+def _short(value) -> str:
+    text = str(value)
+    return text if len(text) <= 200 else text[:200] + " …"
+
+
+def _build_report(file_info: dict, results: dict, overall: dict) -> bytes:
+    sha = str(file_info.get("sha256") or "-")
+    name = str(file_info.get("name") or "-")
+    size = file_info.get("size")
+    media = file_info.get("media_type")
     now = integrity.utc_now()
-    report_no = f"RPR-{now[:10].replace('-', '')}-{d['sha256'][:8].upper()}"
+    report_no = sha[:8].upper()
+    expected = list(WEIGHTS.get(media, {}))
+    names = expected + [n for n in results if n not in expected]
 
-    # 1) Özet
-    score = overall.get("score")
-    verdict = getattr(overall.get("verdict"), "value", "inconclusive")
-    if score is None:
-        verdict = "inconclusive"
+    # 1) Künye
     story = [_p("Dijital Delil Adli İnceleme Raporu", TITLE),
-             _p("1. Vaka ve Rapor Özeti", H1),
-             _table([
-                 ["Rapor numarası", report_no],
-                 ["İnceleme tarihi", now],
-                 ["Genel risk skoru", "Hesaplanamadı" if score is None else
-                  f"%{score * 100:.0f} ({overall.get('level', '-')})"],
-                 ["Nihai karar", VERDICT_TR[verdict]],
-                 ["Yöntemler arası uyum", overall.get("agreement_label", "-")],
-             ], [5 * cm, 12 * cm])]
-    story += [_p(f"Uyarı: {n}") for n in overall.get("notes", [])]
+             _p("1. Künye", H1),
+             _table([["Rapor numarası", report_no], ["Oluşturma tarihi", now],
+                     ["Vaka numarası", CASE_NO], ["Uygulama", f"{APP_NAME} {APP_VERSION}"]],
+                    [5 * cm, 12 * cm])]
 
-    # 2) Bütünlük
-    match = info.get("sha256") in (None, d["sha256"])
-    story += [_p("2. Delil Bütünlük Kaydı", H1),
+    # 2) Delil bilgisi (değerler file_info'dan okunur, yeniden hesaplanmaz)
+    story += [_p("2. Delil Bilgisi", H1),
               _table([
-                  ["Dosya adı", d["filename"]],
-                  ["Boyut", f"{d['size_bytes']} bayt ({d['size_bytes'] / 1024:.1f} KB)"],
-                  ["Uzantı", d["extension"]],
-                  ["Yükleme zamanı", d["recorded_at_utc"]],
-                  ["SHA-256", d["sha256"]],
-                  ["Yükleme özetiyle karşılaştırma",
-                   "Eşleşiyor" if match else "EŞLEŞMİYOR, delil bütünlüğünü kontrol edin"],
+                  ["Dosya adı", name],
+                  ["Dosya türü", f"{ {'image': 'Görüntü', 'audio': 'Ses'}.get(media, '-')} "
+                                 f"({Path(name).suffix.lower() or '-'})"],
+                  ["Boyut", "-" if size is None else f"{size} bayt ({size / 1024:.1f} KB)"],
+                  ["SHA-256", sha],
+                  ["Yükleme zamanı", file_info.get("uploaded_at", "-")],
               ], [5 * cm, 12 * cm])]
-
-    if info.get("media_type") == "image":
+    if media == "image":
         try:
-            photo = ImageOps.exif_transpose(PILImage.open(io.BytesIO(info["bytes"])))
-            story.append(KeepTogether([_p("İncelenen görüntü", H2),
-                                       _to_image(photo, max_h=8 * cm)]))
-        except Exception as e:
-            story.append(_p(f"İncelenen görüntü eklenemedi: {e}"))
+            photo = ImageOps.exif_transpose(PILImage.open(io.BytesIO(file_info["bytes"])))
+            story.append(KeepTogether([_p("Küçük önizleme", H2),
+                                       _to_image(photo, max_w=7 * cm, max_h=5 * cm)]))
+        except Exception:
+            story.append(_p("Önizleme eklenemedi."))
+    elif media == "audio":
+        audio = results.get("Audio AI")
+        spec = audio.figures.get("Mel Spektrogram") if audio else None
+        try:
+            story.append(KeepTogether([_p("Spektrogram", H2), _to_image(spec, max_h=6 * cm)]))
+        except Exception:
+            story.append(_p("Spektrogram yok: ses analizi yapılmadı veya görsel üretilemedi."))
 
-    # 3) Yöntem ve bulgular
-    story.append(_p("3. Yöntem ve Bulgular", H1))
-    if not results:
-        story.append(_p("Bu delil için analiz sonucu yok."))
-    for name, res in results.items():
-        w = overall.get("contributions", {}).get(name, {}).get("weight")
-        usable = res.verdict.value not in ("error", "inconclusive")
-        story.append(_p(name, H2))
-        if name in METHOD_INFO:
-            story.append(_p(METHOD_INFO[name]))
+    # 3) Yönetici özeti
+    score = overall.get("score")
+    story += [_p("3. Yönetici Özeti", H1),
+              _table([
+                  ["Genel risk skoru", "Hesaplanamadı" if score is None else f"%{score * 100:.0f}"],
+                  ["Risk seviyesi", overall.get("level", "Yeterli veri yok")],
+                  ["Yöntemler arası uyum", overall.get("agreement_label", "-")],
+              ], [5 * cm, 12 * cm]),
+              Spacer(1, 6), _p(_level_comment(overall))]
+
+    # 4) Yöntem bazlı bulgular ve görseller
+    story.append(_p("4. Yöntem Bazlı Bulgular", H1))
+    if not names:
+        story.append(_p("Analiz yapılmadı."))
+    count = 0
+    for method in names:
+        res = results.get(method)
+        story += [CondPageBreak(4 * cm), _p(method, H2)]
+        if res is None:
+            story.append(_p("Analiz yapılmadı."))
+            continue
+        if res.verdict.value == "error":
+            story.append(_p("Analiz yapılmadı (modül hata verdi)."))
+            story += [_p(f"• {f}") for f in res.findings]
+            continue
         story.append(_table([
-            ["Skor (0 gerçek, 1 sahte)", f"{res.score:.2f}" if usable else "-"],
+            ["Skor (0 gerçek, 1 sahte)",
+             "-" if res.verdict.value == "inconclusive" else f"{res.score:.2f}"],
             ["Karar", VERDICT_TR[res.verdict.value]],
-            ["Genel skordaki ağırlık", f"%{w * 100:.0f}" if w is not None else "Katılmadı"],
-            ["Model", res.details.get("model", "-")],
+            ["Süre", "-" if res.elapsed_sec is None else f"{res.elapsed_sec} sn"],
         ], [5 * cm, 12 * cm]))
         if res.details.get("stub"):
-            story.append(_p("DİKKAT: Bu sonuç deneme (stub) verisidir, gerçek analiz değildir."))
+            story.append(_p("DİKKAT: Deneme (stub) verisi, gerçek analiz değildir."))
         story += [_p(f"• {f}") for f in res.findings]
-
-    # 4) Görseller
-    story += [CondPageBreak(12 * cm), _p("4. Görsel Kanıtlar", H1)]
-    count = 0
-    for name, res in results.items():
         for title, fig in res.figures.items():
             count += 1
-            caption = _p(f"Şekil {count}. {name}: {title}", H2)
+            caption = _p(f"Şekil {count}. {method}: {title}", H2)
             try:
                 story.append(KeepTogether([caption, _to_image(fig)]))
             except Exception as e:  # tek görsel bozuk diye rapor iptal olmasın
                 story += [caption, _p(f"Görsel eklenemedi: {e}")]
-    if not count:
-        story.append(_p("Analiz modülleri görsel üretmedi."))
 
-    # 5) Sonuç
-    used = ", ".join(overall.get("used", [])) or "yok"
-    conclusion = ("Geçerli sonuç üreten yöntem olmadığı için değerlendirme yapılamamıştır."
-                  if score is None else
-                  f"Hesaba katılan yöntemler ({used}) sonucunda genel risk skoru "
-                  f"%{score * 100:.0f}, karar ise “{VERDICT_TR[verdict]}” olmuştur.")
-    story += [_p("5. Sonuç ve Sınırlılıklar", H1), _p(conclusion),
-              _p("Bu rapor bir ön elemedir, kesin kanıt değildir ve uzman görüşünün yerine "
-                 "geçmez. Yöntemler hatalı pozitif ve hatalı negatif üretebilir. Düşük skor, "
-                 "dosyanın değiştirilmediğini garanti etmez.")]
+    # 5) Yöntemler ve sınırlılıklar
+    story += [CondPageBreak(6 * cm), _p("5. Kullanılan Yöntemler ve Sınırlılıklar", H1)]
+    for method in names:
+        res = results.get(method)
+        model = res.details.get("model") if res else None
+        story += [_p(method, H2), _p(METHOD_INFO.get(method, "Açıklama tanımlanmamış."))]
+        if method.endswith("AI"):
+            story.append(_p(f"Model: {model or 'bilgi yok (analiz yapılmadı)'}"))
+        story.append(_p(f"Bilinen hata payı: {ERROR_RATES.get(method, 'bilinmiyor')}"))
+
+    # 6) Sonuç
+    verdict = "inconclusive" if score is None else getattr(
+        overall.get("verdict"), "value", "inconclusive")
+    story += [CondPageBreak(4 * cm), _p("6. Sonuç", H1),
+              _p(f"Genel değerlendirme: {VERDICT_TR[verdict]}."),
+              _p(_level_comment(overall))]
+    skipped = [n for n in names if n not in overall.get("used", [])]
+    if skipped:
+        story.append(_p(f"Hesaba katılmayan modüller: {', '.join(skipped)}."))
+    stubs = [n for n, r in results.items() if r.details.get("stub")]
+    if stubs:
+        story.append(_p(f"Stub (deneme) verisi kullanan modüller: {', '.join(stubs)}."))
+    story += [_p(f"Uyarı: {n}") for n in overall.get("notes", [])]
+
+    # 7) Ek
+    story += [CondPageBreak(5 * cm), _p("7. Ek: Teknik Değerler ve Sürümler", H1)]
+    for method, res in results.items():
+        rows = [[k, _short(v)] for k, v in res.details.items()]
+        if rows:
+            story += [_p(method, H2), _table(rows, [5 * cm, 12 * cm])]
+    versions = [["Uygulama", APP_VERSION], ["Python", platform.python_version()]]
+    versions += [[lib, _version(lib)] for lib in LIBRARIES]
+    story += [_p("Sürümler", H2), _table(versions, [5 * cm, 12 * cm])]
+
+    # 8) Sorumluluk notu
+    story += [CondPageBreak(3 * cm), _p("8. Sorumluluk Notu", H1),
+              _p("Bu sistem bir ön eleme aracıdır; sonuçlar kesin kanıt değildir ve uzman "
+                 "görüşünün yerine geçmez. Yöntemler hatalı pozitif ve hatalı negatif üretebilir. "
+                 "Düşük skor, dosyanın değiştirilmediğini garanti etmez.")]
 
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
@@ -198,3 +279,27 @@ def generate_report(info: dict, results: dict, overall: dict) -> bytes:
     foot = _footer(report_no)
     doc.build(story, onFirstPage=foot, onLaterPages=foot)
     return out.getvalue()
+
+
+def _fallback_report(file_info, message: str) -> bytes:
+    """Asıl rapor oluşturulamazsa hatayı ve delil özetini içeren kısa PDF."""
+    info = file_info if isinstance(file_info, dict) else {}
+    out = io.BytesIO()
+    SimpleDocTemplate(out, pagesize=A4).build([
+        _p("Rapor tam olarak oluşturulamadı", TITLE),
+        _p(f"Hata: {message}"),
+        _p(f"SHA-256: {info.get('sha256', '-')}"),
+        _p(f"Yükleme zamanı: {info.get('uploaded_at', '-')}"),
+    ])
+    return out.getvalue()
+
+
+def generate_report(file_info: dict, results: dict, overall: dict | None = None) -> bytes:
+    """PDF'i bayt olarak döndürür. Diske yazmaz, hata fırlatmaz."""
+    try:
+        results = results or {}
+        if overall is None:
+            overall = compute_overall(results, file_info.get("media_type"))
+        return _build_report(file_info, results, overall)
+    except Exception as e:
+        return _fallback_report(file_info, f"{type(e).__name__}: {e}")
