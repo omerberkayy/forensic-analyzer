@@ -10,3 +10,4 @@ librosa
 soundfile
 av
 scipy
+reportlab
