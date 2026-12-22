@@ -1,0 +1,7 @@
+kod,dosya,aciklama,hazirlayan,gercek_durum,beklenen_sonuc
+DELİL-01,delil01_sesli_onay.wav,Müdürden geldiği iddia edilen sesli onay (TTS),Paket 4,Sahte,Yüksek risk
+DELİL-02,delil02_gercek_ses.wav,Karşılaştırma için gerçek ses kaydı,Paket 4,Gerçek,Düşük risk
+DELİL-03,delil03_onay_goruntusu.jpg,Hesap bilgisi değiştirilmiş onay görüntüsü,Paket 2,Sahte,Orta veya yüksek risk
+DELİL-04,delil04_orijinal_goruntu.jpg,Onay görüntüsünün değiştirilmemiş hâli,Paket 2,Gerçek,Düşük risk
+DELİL-05,delil05_profil_sahte.jpg,Tedarikçi yetkilisi profil fotoğrafı (yapay yüz),Paket 3,Sahte,Yüksek risk
+DELİL-06,delil06_profil_gercek.jpg,Karşılaştırma için gerçek fotoğraf (izinli),Paket 3,Gerçek,Düşük risk
