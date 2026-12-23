@@ -1,0 +1,106 @@
+[
+ {
+  "code": "K1",
+  "desc": "Kamera orijinali: Make/Model, çekim tarihi, kameraya özgü DQT",
+  "name": "IMG_20261201_140322.jpg",
+  "truth": "gerçek",
+  "score": 0.1,
+  "verdict": "authentic",
+  "findings": [
+   "Çekim cihazı: Samsung SM-S918B",
+   "Çekim tarihi: 2026-12-01 14:03:22.",
+   "Belirgin bir üstveri tutarsızlığı bulunamadı. Bu, görüntünün değiştirilmediğini garanti etmez; üstveri sonradan yazılabilir."
+  ]
+ },
+ {
+  "code": "K2",
+  "desc": "Photoshop ile kaydedilmiş: Software etiketi, 2 gün sonraki tarih, standart DQT",
+  "name": "IMG_20261201_140322.jpg",
+  "truth": "sahte",
+  "score": 0.9,
+  "verdict": "manipulated",
+  "findings": [
+   "JPEG nicemleme tablosu standart libjpeg tablosuyla (kalite 92) birebir aynı. Görüntü bir yazılımdan geçirilip yeniden kaydedilmiş olabilir (zayıf ipucu).",
+   "Software etiketi düzenleme yazılımı gösteriyor: “Adobe Photoshop 25.1 (Windows)”.",
+   "Çekim cihazı: Samsung SM-S918B",
+   "Değiştirilme tarihi (2026-12-03 09:15:40) çekim tarihinden (2026-12-01 14:03:22) farklı; dosya çekimden sonra yeniden kaydedilmiş.",
+   "Çekim tarihi: 2026-12-01 14:03:22."
+  ]
+ },
+ {
+  "code": "K3",
+  "desc": "Mobil uygulama çıktısı: EXIF silinmiş, dosya adında PSX_ imzası",
+  "name": "PSX_20261203_091540.jpg",
+  "truth": "sahte",
+  "score": 0.5,
+  "verdict": "suspicious",
+  "findings": [
+   "Dosyada EXIF üstverisi bulunamadı. Sosyal medya, mesajlaşma uygulamaları ve bazı düzenleme araçları EXIF'i siler; bu tek başına sahtecilik kanıtı değildir.",
+   "Dosya adı düzenleme uygulaması imzası taşıyor: “psx_”.",
+   "JPEG nicemleme tablosu standart libjpeg tablosuyla (kalite 92) birebir aynı. Görüntü bir yazılımdan geçirilip yeniden kaydedilmiş olabilir (zayıf ipucu)."
+  ]
+ },
+ {
+  "code": "K4",
+  "desc": "Mesajlaşma uygulaması sıkıştırması: EXIF yok, standart ad (gerçek fotoğraf)",
+  "name": "foto_1234.jpg",
+  "truth": "gerçek",
+  "score": 0.5,
+  "verdict": "inconclusive",
+  "findings": [
+   "Dosyada EXIF üstverisi bulunamadı. Sosyal medya, mesajlaşma uygulamaları ve bazı düzenleme araçları EXIF'i siler; bu tek başına sahtecilik kanıtı değildir.",
+   "JPEG nicemleme tablosu standart libjpeg tablosuyla (kalite 92) birebir aynı. Görüntü bir yazılımdan geçirilip yeniden kaydedilmiş olabilir (zayıf ipucu)."
+  ]
+ },
+ {
+  "code": "K5",
+  "desc": "Kırpılmış kopya: kamera etiketleri duruyor, EXIF boyutu 4000x3000, gerçek 800x600",
+  "name": "IMG_20261201_140322.jpg",
+  "truth": "sahte",
+  "score": 0.35,
+  "verdict": "suspicious",
+  "findings": [
+   "Çekim cihazı: Samsung SM-S918B",
+   "Çekim tarihi: 2026-12-01 14:03:22.",
+   "EXIF boyutu (4000x3000) gerçek boyutla (800x600) uyuşmuyor; görüntü kırpılmış ya da yeniden boyutlandırılmış olabilir."
+  ]
+ },
+ {
+  "code": "K6",
+  "desc": "Kurnaz düzenleme: Software silinmiş, tarihler ve cihaz bilgisi korunmuş, DQT kamera tablosu",
+  "name": "IMG_20261201_140322.jpg",
+  "truth": "sahte",
+  "score": 0.1,
+  "verdict": "authentic",
+  "findings": [
+   "Çekim cihazı: Samsung SM-S918B",
+   "Çekim tarihi: 2026-12-01 14:03:22.",
+   "Belirgin bir üstveri tutarsızlığı bulunamadı. Bu, görüntünün değiştirilmediğini garanti etmez; üstveri sonradan yazılabilir."
+  ]
+ },
+ {
+  "code": "K7",
+  "desc": "Düzenleme + üstveri temizleme: EXIF yok, standart ad",
+  "name": "olay_yeri.jpg",
+  "truth": "sahte",
+  "score": 0.5,
+  "verdict": "inconclusive",
+  "findings": [
+   "Dosyada EXIF üstverisi bulunamadı. Sosyal medya, mesajlaşma uygulamaları ve bazı düzenleme araçları EXIF'i siler; bu tek başına sahtecilik kanıtı değildir.",
+   "JPEG nicemleme tablosu standart libjpeg tablosuyla (kalite 92) birebir aynı. Görüntü bir yazılımdan geçirilip yeniden kaydedilmiş olabilir (zayıf ipucu)."
+  ]
+ },
+ {
+  "code": "K8",
+  "desc": "Elle yazılmış üstveri: gelecek tarih ve cihaz bilgisi yok",
+  "name": "IMG_0001.jpg",
+  "truth": "sahte",
+  "score": 0.55,
+  "verdict": "suspicious",
+  "findings": [
+   "Cihaz markası/modeli (Make/Model) yok; kamera bilgisi silinmiş ya da görüntü kamerayla çekilmemiş olabilir.",
+   "Üstveride gelecekte bir tarih var; saat yanlış ya da değer elle yazılmış.",
+   "Çekim tarihi: 2031-05-02 10:00:00."
+  ]
+ }
+]
