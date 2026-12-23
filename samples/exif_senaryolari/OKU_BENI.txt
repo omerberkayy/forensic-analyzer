@@ -1,0 +1,13 @@
+EXIF test senaryolari (K1-K8)
+Her klasor tek bir senaryodur. Dosya adi senaryonun parcasidir, degistirmeyin.
+Goruntuler bu calisma icin uretilmis desenli test resimleridir, gercek fotograf degildir.
+Uygulamaya yukleyerek ya da scripts/exif_senaryolari.py ile yeniden calistirabilirsiniz.
+
+K1 gercek  Kamera orijinali (Make/Model, cekim tarihi, kameraya ozgu DQT)
+K2 sahte   Photoshop kaydi: Software etiketi, 2 gun sonraki tarih
+K3 sahte   EXIF silinmis, dosya adi PSX_ ile basliyor
+K4 gercek  Mesajlasma sikistirmasi: EXIF yok, normal ad
+K5 sahte   Kirpilmis kopya: EXIF boyutu 4000x3000, gercek 800x600
+K6 sahte   Software silinmis, tarih ve cihaz bilgisi duruyor (modul kacirir)
+K7 sahte   Duzenleme sonrasi EXIF temizlenmis, normal ad (modul kacirir)
+K8 sahte   Elle yazilmis uststveri: gelecek tarih, cihaz bilgisi yok
