@@ -20,6 +20,7 @@ def run_module(name: str, fn, file_bytes: bytes, filename: str) -> AnalysisResul
         res = AnalysisResult.error(name, str(e))
     res.elapsed_sec = round(time.time() - t0, 2)
     st.session_state.results[name] = res
+    st.session_state.pop("report_cache", None)   # sonuç değişti, eski rapor geçersiz
     return res
 
 
